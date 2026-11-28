@@ -221,3 +221,22 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Downloaded datasets
+/data/*
+!/data/.gitkeep
+
+# Model checkpoints
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+
+# Local IDE metadata and editor swap files
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Local course materials
+/references/
