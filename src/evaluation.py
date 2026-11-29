@@ -66,6 +66,8 @@ def evaluate_cv[Model](
     model_factory: Callable[[], Model],
     train_model: Callable[[Model, np.ndarray, np.ndarray], object],
     predict_labels: Callable[[Model, np.ndarray], ArrayLike | Tensor],
+    *,
+    show_fold_progress: bool = False,
 ) -> tuple[list[dict[str, int | float]], dict[str, tuple[float, float]]]:
     if len(X_train) != len(y_train):
         raise ValueError("Training features and labels must have the same number of samples.")
@@ -73,6 +75,8 @@ def evaluate_cv[Model](
     fold_results: list[dict[str, int | float]] = []
     validation_sizes: set[int] = set()
     for fold, (train_indices, validation_indices) in enumerate(cv_splits, start=1):
+        if show_fold_progress:
+            print(f"  Fold {fold} starting", flush=True)
         model = model_factory()
         X_fit, y_fit = X_train[train_indices], y_train[train_indices]
         X_validation, y_validation = X_train[validation_indices], y_train[validation_indices]
@@ -80,12 +84,16 @@ def evaluate_cv[Model](
 
         training_seconds = time_call(train_model, model, X_fit, y_fit)[1]
         predictions, prediction_seconds = time_call(predict_labels, model, X_validation)
+        accuracy = classification_accuracy(y_validation, predictions)
         fold_results.append({
             "fold": fold,
-            "accuracy": classification_accuracy(y_validation, predictions),
+            "accuracy": accuracy,
             "training_seconds": training_seconds,
             "prediction_seconds": prediction_seconds,
         })
+        if show_fold_progress:
+            print(f"  Fold {fold} complete. Accuracy {accuracy:.4%}, "
+                  f"fit {training_seconds:.3f}s, predict {prediction_seconds:.3f}s", flush=True)
         #release the copied arrays and fitted model before allocating the next fold
         del model, X_fit, y_fit, X_validation, y_validation, predictions
 
@@ -123,6 +131,7 @@ def select_hyperparameters[Configuration, Model](
     predict_labels: Callable[[Model, np.ndarray], ArrayLike | Tensor],
     *,
     on_candidate_complete: Callable[[CandidateResult[Configuration]], object] | None = None,
+    show_fold_progress: bool = False,
 ) -> tuple[Configuration, list[CandidateResult[Configuration]]]:
     configurations = list(candidates)
     if not configurations:
@@ -140,6 +149,7 @@ def select_hyperparameters[Configuration, Model](
             partial(model_factory, configuration),
             train_model,
             predict_labels,
+            show_fold_progress=show_fold_progress,
         )
         result: CandidateResult[Configuration] = {
             "configuration": configuration, "folds": folds, "summary": summary,

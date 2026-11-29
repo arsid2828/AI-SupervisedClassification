@@ -14,6 +14,12 @@ def load_fashion_mnist(download: bool = True) -> tuple[FashionMNIST, FashionMNIS
     return train_set, test_set
 
 
+# Load and preprocess only the cached training split
+def load_preprocessed_fashion_mnist_training() -> tuple[np.ndarray, np.ndarray]:
+    train_set = FashionMNIST(root=DATA_DIR, train=True, download=False)
+    return _preprocess_split(train_set)
+
+
 # Return training features and labels, then test features and labels, in original order
 def load_preprocessed_fashion_mnist(
     download: bool = True,
