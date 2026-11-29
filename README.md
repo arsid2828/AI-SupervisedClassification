@@ -13,6 +13,8 @@ This project will compare supervised classifiers on FashionMNIST, a dataset of 2
 - Submit the complete source code and measured classification performance for both cross-validation and final testing.
 - Report training and prediction times separately, and explain how the variants differ in classification performance and computational requirements.
 
+The assignment permits scikit-learn and PyTorch. The table shows the libraries chosen for this project.
+
 | Classifier variant | Library | Required comparison |
 | --- | --- | --- |
 | Linear SVM | scikit-learn | Linear kernel |
@@ -22,13 +24,28 @@ This project will compare supervised classifiers on FashionMNIST, a dataset of 2
 | k-Nearest Neighbors (k-NN) | scikit-learn | Vary the number of neighbors |
 | Multi-Layer Perceptron (MLP) | PyTorch | Compare one and two hidden layers and vary their widths |
 
-## Planned evaluation
+## Evaluation protocol
 
-1. Use reproducible, shared stratified 10-fold splits of the official training set. Fit any data-dependent preprocessing on the training portion of each fold and initialize a fresh model for each fold.
-2. Use validation accuracy as the primary score. Store individual fold scores and the mean and standard deviation for each configuration. Select each variant's hyperparameters using its mean validation accuracy.
-3. Retrain each selected configuration on the full official training set. Reserve the official test set for final evaluation of the retrained models.
-4. Measure training and prediction time separately under documented CPU and thread settings. Full-data cross-validation for the nonlinear SVMs may be computationally expensive. Retain all required folds and the full dataset when planning runs.
-5. Document input representation, preprocessing, hyperparameter ranges, seeds, software versions, training procedures, and timing methods once those choices are made. Use the lecture slides for the theoretical background and explain the observed accuracy and computational trade-offs using measured results.
+1. Preserve the official split and sample order. Flatten each image in row-major order to 784 features and divide its pixels by 255. Features are `float32` and class labels are `int64`. The fixed scaling uses no fitted parameters.
+2. Create one list of shuffled stratified 10-fold splits from `y_train` with seed `42` and reuse it across classifier variants and configurations. Each fold uses 54,000 training samples and 6,000 validation samples. Each factory call must create a fresh model. Fit any future data-dependent preprocessing using only the training portion of the fold.
+3. Use accuracy as a fraction in `[0, 1]`. Save the per-fold accuracy and elapsed times together with their means and population standard deviations. For the equal-sized Fashion-MNIST folds, compute the mean accuracy by dividing total correct predictions by total validation samples. Select each variant's configuration by mean validation accuracy, using the first candidate in the evaluation order for an exact tie.
+4. Fit a fresh model with the selected configuration on the full official training set. Use the official test set once for the final evaluation of each selected variant.
+5. Time the training and prediction calls separately with `time.perf_counter()`. Dataset loading, shared preprocessing, model construction, fold indexing, scoring, and CSV writing are outside the timed calls. Record the actual CPU thread settings and any work performed inside the classifier callbacks in the final report.
+
+## Dataset analysis
+
+From the repository root, download the dataset once and generate the class counts and sample figure.
+
+```powershell
+& .\.venv\Scripts\python.exe -c 'from src.dataset import load_fashion_mnist; load_fashion_mnist()'
+& .\.venv\Scripts\python.exe -m src.dataset_analysis
+```
+
+## Saving experiment results
+
+Pass a result-saving callback to `select_hyperparameters` to write each completed candidate before starting the next one. Each classifier variant should use a distinct output directory under `results/`. A configuration ID hashes the JSON hyperparameters with sorted keys. Re-saving the same ID replaces its records within that directory. Use a different results root to retain runs with different seeds, fold definitions, or other settings outside the configuration.
+
+For each classifier variant, `cv_summary.csv` records completed candidates and `cv_folds.csv` contains their fold details. `test_results.csv` and `test_predictions.csv` follow the same pattern for the final test. Use one writer per variant directory and read the files after the writer stops. Use only detail rows whose configuration ID appears in the corresponding summary file. If writing is interrupted, rerun the incomplete candidate and save it again.
 
 ## Repository structure
 
@@ -42,18 +59,18 @@ This project will compare supervised classifiers on FashionMNIST, a dataset of 2
 ├── data/                  Local dataset downloads
 ├── results/               Experimental outputs and CSV files
 ├── figures/               Generated plots
-├── report/                Final assignment report
+├── REPORT_HociaArsid_900707.docx  Draft assignment report
 └── references/            Local lecture slides and example notebook
 ```
 
-Dataset downloads, model checkpoints, and the local reference materials are ignored by Git. The directory markers keep the project layout available in a fresh checkout.
+Dataset downloads, model checkpoints, and local course materials are ignored by Git. A fresh checkout includes the `data/`, `results/`, and `figures/` directories. Obtain the course references separately.
 
 ## Experiment hardware
 
 - **CPU:** AMD Ryzen 5 7600, 6 cores, 12 threads, 3.80 GHz base frequency.
 - **Memory:** 32 GB RAM.
 - **Graphics:** AMD Radeon RX 6750 XT with 12 GB VRAM and integrated AMD Radeon Graphics.
-- **OS and storage:** 64-bit Windows on x64, with approximately 350 GB of available storage.
+- **OS:** 64-bit Windows on x64.
 
 All classifiers will use the CPU by default for the timing comparison.
 
@@ -80,7 +97,7 @@ $venvPython = '.\.venv\Scripts\python.exe'
 & $venvPython -m pip check
 ```
 
-`requirements.txt` lists the eight direct dependencies. `requirements-lock.txt` was generated with `pip freeze` and records the exact direct and transitive package versions for this Windows CPU environment. A package-resolution dry run verified that all 32 pinned wheels were available from their documented indexes.
+`requirements.txt` lists the eight packages installed directly for the project. The current code uses NumPy, scikit-learn, PyTorch, Torchvision, and Matplotlib. The environment also includes pandas, seaborn, and tqdm. `requirements-lock.txt` records the exact package versions for the Windows CPU environment.
 
 | Library | Verified version |
 | --- | --- |
@@ -97,4 +114,4 @@ PowerShell activation selected `.venv`, `pip check` found no broken requirements
 
 ## Development status
 
-Repository setup and CPU environment verification are complete. The project is ready for Dataset and Preprocessing. Classifiers, cross-validation, experiments, and the final report are planned for later stages.
+Dataset loading, preprocessing, dataset analysis, and shared evaluation and CSV persistence are implemented. The classifier implementations, experiment results, and remaining report sections are pending.

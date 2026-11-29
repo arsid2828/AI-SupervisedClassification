@@ -10,33 +10,33 @@ from sklearn.model_selection import StratifiedKFold
 from torch import Tensor
 
 
+# Generate ten reproducible stratified splits from the training labels.
 def create_cv_splits(y_train: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Return ten (training, validation) index pairs for the official training labels."""
     splitter = StratifiedKFold(n_splits=10, shuffle=True, random_state=42)
     sample_indices = np.arange(len(y_train))
     return list(splitter.split(sample_indices, y_train))
 
 
+# Convert a NumPy-compatible sequence or PyTorch tensor of class labels to a vector.
+def as_label_vector(values: ArrayLike | Tensor) -> np.ndarray:
+    if isinstance(values, Tensor):
+        values = values.detach().cpu().numpy()
+    labels = np.asarray(values)
+    if labels.ndim != 1:
+        raise ValueError("Expected a one-dimensional array of class labels.")
+    return labels
+
+
+# Return the fraction of correct predictions. Convert logits with argmax before calling.
 def classification_accuracy(y_true: ArrayLike | Tensor, y_pred: ArrayLike | Tensor) -> float:
-    """Return the fraction of correct predictions for two sequences of class labels.
-
-    For PyTorch logits, pass the predicted labels from logits.argmax(dim=1).
-    """
-    if isinstance(y_true, Tensor):
-        y_true = y_true.detach().cpu().numpy()
-    if isinstance(y_pred, Tensor):
-        y_pred = y_pred.detach().cpu().numpy()
-    if len(y_true) == 0:
+    true_labels, predicted_labels = as_label_vector(y_true), as_label_vector(y_pred)
+    if true_labels.size == 0:
         raise ValueError("Accuracy requires at least one sample.")
-    return float(accuracy_score(y_true, y_pred))
+    return float(accuracy_score(true_labels, predicted_labels))
 
 
+# Summarize fold accuracies as fractions using the mean and population standard deviation.
 def summarize_cv_accuracy(scores: ArrayLike) -> tuple[float, float]:
-    """Return the unweighted mean and population standard deviation of fold accuracies.
-
-    Each score is a fraction in [0, 1]. The standard deviation uses ddof=0,
-    so the variance divides by the number of scores.
-    """
     values = np.asarray(scores, dtype=np.float64)
     if values.ndim != 1 or values.size == 0:
         raise ValueError("Expected a non-empty one-dimensional sequence of accuracy scores.")
@@ -45,22 +45,20 @@ def summarize_cv_accuracy(scores: ArrayLike) -> tuple[float, float]:
     return float(values.mean()), float(values.std(ddof=0))
 
 
+# Run one operation and return its result and elapsed wall-clock seconds.
 def time_call[**Parameters, Result](
     operation: Callable[Parameters, Result],
     /,
     *args: Parameters.args,
     **kwargs: Parameters.kwargs,
 ) -> tuple[Result, float]:
-    """Run an operation once and return its result and elapsed wall-clock seconds.
-
-    Time training and prediction in separate calls. Keep dataset loading,
-    shared preprocessing, metric calculation, and result saving outside them.
-    """
     start = time.perf_counter()
     result = operation(*args, **kwargs)
     return result, time.perf_counter() - start
 
 
+# Evaluate one configuration on precomputed splits with a fresh model for each fold.
+# The training callback fits in place and the prediction callback returns class labels.
 def evaluate_cv[Model](
     X_train: np.ndarray,
     y_train: np.ndarray,
@@ -69,23 +67,18 @@ def evaluate_cv[Model](
     train_model: Callable[[Model, np.ndarray, np.ndarray], object],
     predict_labels: Callable[[Model, np.ndarray], ArrayLike | Tensor],
 ) -> tuple[list[dict[str, int | float]], dict[str, tuple[float, float]]]:
-    """Evaluate one configuration on precomputed splits of the training set.
-
-    The factory creates a new model on each call. The training callable fits
-    that model in place, and the prediction callable returns class labels.
-    Return one result per fold and (mean, population std) for each metric.
-    """
     if len(X_train) != len(y_train):
         raise ValueError("Training features and labels must have the same number of samples.")
 
     fold_results: list[dict[str, int | float]] = []
+    validation_sizes: set[int] = set()
     for fold, (train_indices, validation_indices) in enumerate(cv_splits, start=1):
         model = model_factory()
         X_fit, y_fit = X_train[train_indices], y_train[train_indices]
-        X_validation = X_train[validation_indices]
-        y_validation = y_train[validation_indices]
+        X_validation, y_validation = X_train[validation_indices], y_train[validation_indices]
+        validation_sizes.add(len(y_validation))
 
-        _, training_seconds = time_call(train_model, model, X_fit, y_fit)
+        training_seconds = time_call(train_model, model, X_fit, y_fit)[1]
         predictions, prediction_seconds = time_call(predict_labels, model, X_validation)
         fold_results.append({
             "fold": fold,
@@ -93,10 +86,17 @@ def evaluate_cv[Model](
             "training_seconds": training_seconds,
             "prediction_seconds": prediction_seconds,
         })
+        # Release the copied arrays and fitted model before allocating the next fold.
+        del model, X_fit, y_fit, X_validation, y_validation, predictions
 
-    summary = {
-        "accuracy": summarize_cv_accuracy([result["accuracy"] for result in fold_results]),
-    }
+    accuracies = [result["accuracy"] for result in fold_results]
+    mean_accuracy, accuracy_std = summarize_cv_accuracy(accuracies)
+    if len(validation_sizes) == 1:
+        # Equal-sized folds can use integer counts to preserve exact ties in the mean.
+        fold_size = validation_sizes.pop()
+        correct = sum(round(accuracy * fold_size) for accuracy in accuracies)
+        mean_accuracy = correct / (len(accuracies) * fold_size)
+    summary = {"accuracy": (mean_accuracy, accuracy_std)}
     for metric in ("training_seconds", "prediction_seconds"):
         values = np.array([result[metric] for result in fold_results])
         summary[metric] = float(values.mean()), float(values.std(ddof=0))
@@ -104,14 +104,15 @@ def evaluate_cv[Model](
     return fold_results, summary
 
 
+# Store fold results and metric summaries for one hyperparameter configuration.
 class CandidateResult[Configuration](TypedDict):
-    """Cross-validation results for one hyperparameter configuration."""
-
     configuration: Configuration
     folds: list[dict[str, int | float]]
     summary: dict[str, tuple[float, float]]
 
 
+# Evaluate candidates in order and report each completed result via the optional callback.
+# Return the configuration with the highest mean validation accuracy and all candidate results.
 def select_hyperparameters[Configuration, Model](
     X_train: np.ndarray,
     y_train: np.ndarray,
@@ -123,14 +124,6 @@ def select_hyperparameters[Configuration, Model](
     *,
     on_candidate_complete: Callable[[CandidateResult[Configuration]], object] | None = None,
 ) -> tuple[Configuration, list[CandidateResult[Configuration]]]:
-    """Evaluate candidates in order and return the winner and all CV results.
-
-    The factory receives a configuration and creates a new model for each fold.
-    The highest mean validation accuracy wins, with exact ties resolved in
-    favor of the first candidate. Progress is printed for each candidate.
-    If provided, the callback receives each completed result before the next
-    candidate starts.
-    """
     configurations = list(candidates)
     if not configurations:
         raise ValueError("At least one hyperparameter configuration is required.")
@@ -156,10 +149,13 @@ def select_hyperparameters[Configuration, Model](
             on_candidate_complete(result)
         print(f"{progress} Mean CV accuracy {summary['accuracy'][0]:.4f}", flush=True)
 
+    # max keeps the first result when mean validation accuracies are exactly equal.
     best = max(results, key=lambda result: result["summary"]["accuracy"][0])
     return best["configuration"], results
 
 
+# Fit a fresh model on the full training split and score its predictions on the official test split.
+# Return the model, predicted labels, accuracy, and separate training and prediction times.
 def evaluate_test[Configuration, Model](
     X_train: np.ndarray,
     y_train: np.ndarray,
@@ -170,18 +166,13 @@ def evaluate_test[Configuration, Model](
     train_model: Callable[[Model, np.ndarray, np.ndarray], object],
     predict_labels: Callable[[Model, np.ndarray], ArrayLike | Tensor],
 ) -> tuple[Model, ArrayLike | Tensor, float, float, float]:
-    """Fit a fresh model on the full training set and evaluate independent test labels.
-
-    The training callable fits the model in place. Return the trained model,
-    predicted labels, test accuracy, training seconds, and prediction seconds.
-    """
     if len(X_train) != len(y_train):
         raise ValueError("Training features and labels must have the same number of samples.")
     if len(X_test) != len(y_test):
         raise ValueError("Test features and labels must have the same number of samples.")
 
     model = model_factory(selected_configuration)
-    _, training_seconds = time_call(train_model, model, X_train, y_train)
+    training_seconds = time_call(train_model, model, X_train, y_train)[1]
     predictions, prediction_seconds = time_call(predict_labels, model, X_test)
     accuracy = classification_accuracy(y_test, predictions)
     return model, predictions, accuracy, training_seconds, prediction_seconds

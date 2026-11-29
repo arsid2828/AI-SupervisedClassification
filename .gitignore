@@ -240,3 +240,6 @@ checkpoints/
 
 # Local course materials
 /references/
+
+# Temporary Word lock files
+~$*.docx
