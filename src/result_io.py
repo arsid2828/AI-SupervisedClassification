@@ -16,7 +16,7 @@ RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 METRICS = ("accuracy", "training_seconds", "prediction_seconds")
 
 
-# Save one completed candidate's fold results and summary, then return its configuration ID.
+# Save one completed candidate's fold results and summary, then return its configuration ID
 def save_cv_result[Configuration: Mapping[str, object]](
     classifier_family: str,
     result: CandidateResult[Configuration],
@@ -44,7 +44,7 @@ def save_cv_result[Configuration: Mapping[str, object]](
     return configuration_id
 
 
-# Save final test metrics and predictions in input order, with zero-based sample indices.
+#save final test metrics and predictions in input order
 def save_test_result(
     classifier_family: str,
     configuration: Mapping[str, object],
@@ -86,7 +86,7 @@ def save_test_result(
     return configuration_id
 
 
-# Hash canonical JSON so reordering hyperparameter keys does not change the ID.
+# Hash canonical JSON so reordering hyperparameter keys does not change the ID
 def _configuration_fields(configuration: Mapping[str, object]) -> dict[str, str]:
     hyperparameters = json.dumps(
         dict(configuration),
@@ -100,14 +100,14 @@ def _configuration_fields(configuration: Mapping[str, object]) -> dict[str, str]
     return {"configuration_id": configuration_id, "hyperparameters": hyperparameters}
 
 
-# Convert NumPy scalars to JSON-compatible Python values.
+# Convert NumPy scalars to JSON-compatible Python values
 def _numpy_scalar(value: object) -> object:
     if isinstance(value, np.generic):
         return value.item()
     raise TypeError(f"Hyperparameter value of type {type(value).__name__} is not JSON-compatible.")
 
 
-# Create the output directory for one classifier family.
+# Create the output directory for one classifier family
 def _family_directory(results_root: Path, classifier_family: str) -> Path:
     if classifier_family in ("", ".", "..") or Path(classifier_family).name != classifier_family:
         raise ValueError("Classifier family must be a single directory name.")
@@ -116,7 +116,7 @@ def _family_directory(results_root: Path, classifier_family: str) -> Path:
     return directory
 
 
-# Publish the summary last so only a completed set of detail rows is marked complete.
+# Publish the summary last so only a completed set of detail rows is marked complete
 def _save_result(
     detail_path: Path,
     summary_path: Path,
@@ -131,14 +131,14 @@ def _save_result(
     retained_summary = [row for row in existing_summary if row["configuration_id"] != configuration_id]
     retained_details = [row for row in existing_details if row["configuration_id"] != configuration_id]
 
-    # On replacement, withdraw the old summary before changing its detail rows.
+    # On replacement, withdraw the old summary before changing its detail rows
     if len(retained_summary) != len(existing_summary):
         _write_rows(summary_path, summary_columns, retained_summary)
     _write_rows(detail_path, detail_columns, retained_details, detail_rows)
     _write_rows(summary_path, summary_columns, retained_summary, (summary,))
 
 
-# Validate the existing CSV before any file in the pair is replaced.
+# Validate the existing CSV before any file in the pair is replaced
 def _read_rows(path: Path, columns: Sequence[str]) -> list[dict[str, str]]:
     if not path.exists():
         return []
@@ -160,7 +160,7 @@ def _read_rows(path: Path, columns: Sequence[str]) -> list[dict[str, str]]:
         return rows
 
 
-# Replace each CSV atomically using a temporary file in the same directory.
+# Replace each CSV atomically using a temporary file in the same directory
 def _write_rows(
     path: Path,
     columns: Sequence[str],

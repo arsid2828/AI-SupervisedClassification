@@ -12,7 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RANDOM_SEED = 42
 
 
-# Summarize the cached splits and save one reproducibly sampled training image per class.
+# Summarize the cached splits and save one reproducibly sampled training image per class
 def main() -> None:
     train_set, test_set = load_fashion_mnist(download=False)
     class_names = train_set.classes

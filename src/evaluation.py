@@ -10,14 +10,14 @@ from sklearn.model_selection import StratifiedKFold
 from torch import Tensor
 
 
-# Generate ten reproducible stratified splits from the training labels.
+# Generate ten reproducible stratified splits from the training labels
 def create_cv_splits(y_train: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
     splitter = StratifiedKFold(n_splits=10, shuffle=True, random_state=42)
     sample_indices = np.arange(len(y_train))
     return list(splitter.split(sample_indices, y_train))
 
 
-# Convert a NumPy-compatible sequence or PyTorch tensor of class labels to a vector.
+# Convert a NumPy-compatible sequence or PyTorch tensor of class labels to a vector
 def as_label_vector(values: ArrayLike | Tensor) -> np.ndarray:
     if isinstance(values, Tensor):
         values = values.detach().cpu().numpy()
@@ -27,7 +27,7 @@ def as_label_vector(values: ArrayLike | Tensor) -> np.ndarray:
     return labels
 
 
-# Return the fraction of correct predictions. Convert logits with argmax before calling.
+# Return the fraction of correct predictions
 def classification_accuracy(y_true: ArrayLike | Tensor, y_pred: ArrayLike | Tensor) -> float:
     true_labels, predicted_labels = as_label_vector(y_true), as_label_vector(y_pred)
     if true_labels.size == 0:
@@ -35,7 +35,7 @@ def classification_accuracy(y_true: ArrayLike | Tensor, y_pred: ArrayLike | Tens
     return float(accuracy_score(true_labels, predicted_labels))
 
 
-# Summarize fold accuracies as fractions using the mean and population standard deviation.
+# Summarize fold accuracies as fractions using the mean and population standard deviation
 def summarize_cv_accuracy(scores: ArrayLike) -> tuple[float, float]:
     values = np.asarray(scores, dtype=np.float64)
     if values.ndim != 1 or values.size == 0:
@@ -45,7 +45,7 @@ def summarize_cv_accuracy(scores: ArrayLike) -> tuple[float, float]:
     return float(values.mean()), float(values.std(ddof=0))
 
 
-# Run one operation and return its result and elapsed wall-clock seconds.
+# Run one operation and return its result and elapsed wall-clock seconds
 def time_call[**Parameters, Result](
     operation: Callable[Parameters, Result],
     /,
@@ -57,8 +57,8 @@ def time_call[**Parameters, Result](
     return result, time.perf_counter() - start
 
 
-# Evaluate one configuration on precomputed splits with a fresh model for each fold.
-# The training callback fits in place and the prediction callback returns class labels.
+# Evaluate one configuration on precomputed splits with a fresh model for each fold
+# The training callback fits in place and the prediction callback returns class labels
 def evaluate_cv[Model](
     X_train: np.ndarray,
     y_train: np.ndarray,
@@ -86,13 +86,13 @@ def evaluate_cv[Model](
             "training_seconds": training_seconds,
             "prediction_seconds": prediction_seconds,
         })
-        # Release the copied arrays and fitted model before allocating the next fold.
+        #release the copied arrays and fitted model before allocating the next fold
         del model, X_fit, y_fit, X_validation, y_validation, predictions
 
     accuracies = [result["accuracy"] for result in fold_results]
     mean_accuracy, accuracy_std = summarize_cv_accuracy(accuracies)
     if len(validation_sizes) == 1:
-        # Equal-sized folds can use integer counts to preserve exact ties in the mean.
+        # same size folds can use integer counts to preserve exact ties in the mean
         fold_size = validation_sizes.pop()
         correct = sum(round(accuracy * fold_size) for accuracy in accuracies)
         mean_accuracy = correct / (len(accuracies) * fold_size)
@@ -104,15 +104,15 @@ def evaluate_cv[Model](
     return fold_results, summary
 
 
-# Store fold results and metric summaries for one hyperparameter configuration.
+# Store fold results and metric summaries for one hyperparameter configuration
 class CandidateResult[Configuration](TypedDict):
     configuration: Configuration
     folds: list[dict[str, int | float]]
     summary: dict[str, tuple[float, float]]
 
 
-# Evaluate candidates in order and report each completed result via the optional callback.
-# Return the configuration with the highest mean validation accuracy and all candidate results.
+# Evaluate candidates in order and report each completed result
+# Return the configuration with the highest mean validation accuracy and all candidate results
 def select_hyperparameters[Configuration, Model](
     X_train: np.ndarray,
     y_train: np.ndarray,
@@ -149,13 +149,13 @@ def select_hyperparameters[Configuration, Model](
             on_candidate_complete(result)
         print(f"{progress} Mean CV accuracy {summary['accuracy'][0]:.4f}", flush=True)
 
-    # max keeps the first result when mean validation accuracies are exactly equal.
+    #max keeps the first result when mean validation accuracies are exactly equal.
     best = max(results, key=lambda result: result["summary"]["accuracy"][0])
     return best["configuration"], results
 
 
-# Fit a fresh model on the full training split and score its predictions on the official test split.
-# Return the model, predicted labels, accuracy, and separate training and prediction times.
+# Fit a fresh model on the full training split and score its predictions on the official test split
+# Return the model, predicted labels, accuracy, and separate training and prediction times
 def evaluate_test[Configuration, Model](
     X_train: np.ndarray,
     y_train: np.ndarray,
