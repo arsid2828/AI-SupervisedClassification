@@ -12,13 +12,12 @@ from threadpoolctl import threadpool_info, threadpool_limits
 from .dataset import load_preprocessed_fashion_mnist_training
 from .evaluation import classification_accuracy, create_cv_splits, time_call
 from .result_io import RESULTS_DIR
-from .svm import create_model, predict_labels, train_model
+from .svm import CACHE_SIZE_MB, create_model, predict_labels, train_model
 
 
 BENCHMARK_PATH = RESULTS_DIR / "svm" / "benchmark.csv"
 SAMPLE_SIZES = (2_000, 5_000, 10_000)
 SEED = 42
-CACHE_SIZE_MB = 200
 THREAD_LIMIT = 1
 CONFIGURATIONS = (
     {"kernel": "linear", "C": 1.0},

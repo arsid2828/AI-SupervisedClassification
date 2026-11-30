@@ -1,2 +1,0 @@
-configuration_id,hyperparameters,accuracy_mean,accuracy_std,training_seconds_mean,training_seconds_std,prediction_seconds_mean,prediction_seconds_std
-ad3ebc0db273ce763d7c78bd7f6aa8f9ee197ab1af015e9e911823aecb490e28,"{""C"":0.01,""cache_size"":3000,""kernel"":""linear""}",0.8636333333333334,0.005559176597702632,251.77420711000087,12.67880677571162,20.389189209999678,1.1416457800012956

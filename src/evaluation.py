@@ -68,6 +68,7 @@ def evaluate_cv[Model](
     predict_labels: Callable[[Model, np.ndarray], ArrayLike | Tensor],
     *,
     show_fold_progress: bool = False,
+    on_fold_complete: Callable[[int, Model], object] | None = None,
 ) -> tuple[list[dict[str, int | float]], dict[str, tuple[float, float]]]:
     if len(X_train) != len(y_train):
         raise ValueError("Training features and labels must have the same number of samples.")
@@ -94,6 +95,8 @@ def evaluate_cv[Model](
         if show_fold_progress:
             print(f"  Fold {fold} complete. Accuracy {accuracy:.4%}, "
                   f"fit {training_seconds:.3f}s, predict {prediction_seconds:.3f}s", flush=True)
+        if on_fold_complete is not None:
+            on_fold_complete(fold, model)
         #release the copied arrays and fitted model before allocating the next fold
         del model, X_fit, y_fit, X_validation, y_validation, predictions
 
@@ -132,6 +135,7 @@ def select_hyperparameters[Configuration, Model](
     *,
     on_candidate_complete: Callable[[CandidateResult[Configuration]], object] | None = None,
     show_fold_progress: bool = False,
+    on_fold_complete: Callable[[int, Model], object] | None = None,
 ) -> tuple[Configuration, list[CandidateResult[Configuration]]]:
     configurations = list(candidates)
     if not configurations:
@@ -150,6 +154,7 @@ def select_hyperparameters[Configuration, Model](
             train_model,
             predict_labels,
             show_fold_progress=show_fold_progress,
+            on_fold_complete=on_fold_complete,
         )
         result: CandidateResult[Configuration] = {
             "configuration": configuration, "folds": folds, "summary": summary,
