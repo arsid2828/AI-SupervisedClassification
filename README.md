@@ -2,7 +2,7 @@
 
 Assignment 2 for Foundations of Artificial Intelligence at Ca' Foscari University of Venice.
 
-The assignment compares SVM, Random Forest, k-NN, and MLP on Fashion-MNIST. Data preparation, the shared evaluation framework, and the linear, degree-2 polynomial, and RBF SVM adapters are implemented. Definitive cross-validation is complete for the linear and degree-2 polynomial SVMs.
+The assignment compares SVM, Random Forest, k-NN, and MLP on Fashion-MNIST. Data preparation, the shared evaluation framework, and the linear, degree-2 polynomial, and RBF SVM adapters are implemented. Definitive cross-validation is complete for all three SVM kernels.
 
 ## SVM methodology
 
@@ -15,6 +15,9 @@ Use Python 3.12 with the dependencies in `requirements.txt`. The tested Python 3
 - `results/svm/benchmark.csv` contains the preliminary first-fold benchmarks for the three kernels at 2,000, 5,000, 10,000, and 54,000 training images.
 - `results/svm/linear/cv_folds.csv` and `cv_summary.csv` contain the definitive linear results for `C=0.1`, `C=1.0`, and `C=10.0`. The selected value is `C=0.1`.
 - `results/svm/poly/cv_folds.csv` and `cv_summary.csv` contain the definitive degree-2 polynomial results. The selected value is `C=10.0`.
-- `results/svm/rbf/cv_folds.csv` and `cv_summary.csv` contain the RBF phase 1 results. The selected value for `gamma="scale"` is `C=10.0`.
+- `results/svm/rbf/cv_folds.csv` and `cv_summary.csv` contain all five RBF configurations from the C and gamma searches. The selected configuration is `C=10.0`, `gamma=0.03`, with 90.8633% mean validation accuracy.
+- Each kernel directory contains the independent test metrics in `test_results.csv` and the indexed test labels in `test_predictions.csv`.
 
-`python -m src.svm_experiment` runs phase 1 of the RBF experiment for `C=0.1`, `C=1.0`, and `C=10.0` with `gamma="scale"`. It saves the results in `results/svm/rbf/`. The shared `run_experiment` function also accepts linear and polynomial configurations.
+`python -m src.svm_experiment` runs the final RBF gamma comparison at `C=10.0` with `gamma=0.003` and `gamma=0.03`. It saves the results in `results/svm/rbf/` alongside the phase 1 results. The shared `run_experiment` function also accepts linear and polynomial configurations.
+
+`python -m src.svm_analysis` reads the saved CSVs, generates the four SVM figures in `figures/svm/`, and prints class-level accuracy and confusion counts.

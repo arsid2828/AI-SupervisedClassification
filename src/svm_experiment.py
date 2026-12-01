@@ -12,7 +12,7 @@ from .svm_benchmark import THREAD_LIMIT, thread_settings
 
 
 SVM_RESULTS_DIR = RESULTS_DIR / "svm"
-RBF_CANDIDATES = tuple({"C": C, "gamma": "scale"} for C in (0.1, 1.0, 10.0))
+RBF_GAMMA_CANDIDATES = ({"C": 10.0, "gamma": 0.003}, {"C": 10.0, "gamma": 0.03})
 
 
 # Report the fitted kernel coefficient outside the timed operations
@@ -54,4 +54,4 @@ def run_experiment(kernel: str, candidates: Iterable[Mapping[str, object]]) -> d
 
 
 if __name__ == "__main__":
-    run_experiment("rbf", RBF_CANDIDATES)
+    run_experiment("rbf", RBF_GAMMA_CANDIDATES)

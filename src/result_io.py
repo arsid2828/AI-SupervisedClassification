@@ -44,7 +44,7 @@ def save_cv_result[Configuration: Mapping[str, object]](
     return configuration_id
 
 
-#save final test metrics and predictions in input order
+# Save final test metrics and predictions in input order
 def save_test_result(
     classifier_family: str,
     configuration: Mapping[str, object],
@@ -55,6 +55,7 @@ def save_test_result(
     prediction_seconds: float,
     *,
     results_root: Path = RESULTS_DIR,
+    extra_metrics: Mapping[str, object] | None = None,
 ) -> str:
     true_labels, predicted_labels = as_label_vector(y_true), as_label_vector(y_pred)
     if true_labels.size == 0:
@@ -68,6 +69,10 @@ def save_test_result(
         fields, accuracy=accuracy, training_seconds=training_seconds,
         prediction_seconds=prediction_seconds,
     )
+    if extra_metrics is not None:
+        if metrics.keys() & extra_metrics.keys():
+            raise ValueError("Extra test metrics must have unique names.")
+        metrics.update(extra_metrics)
     predictions = (
         {
             "configuration_id": configuration_id,
