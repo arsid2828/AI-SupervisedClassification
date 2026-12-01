@@ -20,4 +20,6 @@ Use Python 3.12 with the dependencies in `requirements.txt`. The tested Python 3
 
 `python -m src.svm_experiment` runs the final RBF gamma comparison at `C=10.0` with `gamma=0.003` and `gamma=0.03`. It saves the results in `results/svm/rbf/` alongside the phase 1 results. The shared `run_experiment` function also accepts linear and polynomial configurations.
 
-`python -m src.svm_analysis` reads the saved CSVs, generates the four SVM figures in `figures/svm/`, and prints class-level accuracy and confusion counts.
+`python -m src.svm_analysis --cv-only` reads the saved CV summaries and generates the four standalone plots and their 2×2 overview in `figures/svm/`. The C sweeps use `gamma="scale"` for polynomial and RBF, with the fixed-gamma RBF timings printed separately.
+
+`python -m src.svm_analysis` also regenerates the independent test comparison and confusion matrices from saved predictions and prints class-level accuracy and confusion counts.

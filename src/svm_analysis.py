@@ -1,11 +1,14 @@
+from argparse import ArgumentParser
 import csv
 import json
+from math import ceil, floor
 from pathlib import Path
 
 import numpy as np
 from matplotlib import rc_context
+from matplotlib.axes import Axes
 from matplotlib.figure import Figure
-from matplotlib.ticker import NullLocator, PercentFormatter
+from matplotlib.ticker import MaxNLocator, MultipleLocator, NullLocator, PercentFormatter
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +30,43 @@ STYLE = {
     "grid.color": "#E1E7EC",
     "grid.linewidth": 0.75,
 }
+CV_STYLE = {
+    **STYLE,
+    "font.size": 11.5,
+    "axes.titlesize": 14,
+    "axes.labelsize": 11.5,
+    "xtick.labelsize": 10.5,
+    "ytick.labelsize": 10.5,
+    "legend.fontsize": 10.5,
+}
+CV_COLORS = ("#2563EB", "#D97706", "#059669")
+CV_LABEL_COLORS = ("#1E40AF", "#92400E", "#065F46")
+CV_SIZE = (5.5, 3.9)
+C_VALUES = (0.1, 1, 10)
+GAMMA_SETTINGS = (0.003, "scale", 0.03)
+C_PLOTS = {
+    "accuracy": ("svm_c_accuracy.png", "Validation accuracy by C", "Validation accuracy (%)"),
+    "training_seconds": ("svm_c_fit_time.png", "CV training time by C", "Training time (s)"),
+    "prediction_seconds": ("svm_c_predict_time.png", "CV prediction time by C", "Prediction time (s)"),
+}
+C_LABEL_OFFSETS = {
+    "accuracy": {
+        "linear": ((-8, -8), (-8, -8), (-8, -8)),
+        "poly": ((0, 7), (8, -8), (8, -8)),
+        "rbf": ((8, -8), (0, 7), (8, 8)),
+    },
+    "training_seconds": {
+        "linear": ((-8, 0), (-8, 17), (-8, 5)),
+        "poly": ((-8, 0), (8, -8), (8, 8)),
+        "rbf": ((8, 8), (8, 6), (8, -8)),
+    },
+    "prediction_seconds": {
+        "linear": ((-8, 0), (-8, -9), (-8, -9)),
+        "poly": ((8, 8), (8, 8), (8, 8)),
+        "rbf": ((8, 8), (8, 8), (8, 8)),
+    },
+}
+SD_NOTE = "Error bars show ±1 population SD"
 
 
 # Read the saved rows without changing the CSV
@@ -40,63 +80,123 @@ def accuracy_percent(row: dict[str, str]) -> tuple[float, float]:
     return 100 * float(row["accuracy_mean"]), 100 * float(row["accuracy_std"])
 
 
-# Compare the regularization runs with scale gamma for both nonlinear kernels
-def plot_c_accuracy(cv_rows: dict[str, list[dict[str, str]]]) -> Figure:
-    figure = Figure(figsize=(7.1, 4.2), layout="constrained")
-    ax = figure.subplots()
-    for (kernel, name), color, marker in zip(KERNELS.items(), COLORS, ("o", "s", "^"), strict=True):
-        points = []
-        for row in cv_rows[kernel]:
-            configuration = json.loads(row["hyperparameters"])
-            if kernel == "linear" or configuration["gamma"] == "scale":
-                points.append((configuration["C"], *accuracy_percent(row)))
-        c_values, means, deviations = zip(*sorted(points), strict=True)
-        label = name if kernel == "linear" else f'{name} (gamma="scale")'
-        ax.errorbar(c_values, means, yerr=deviations, fmt=f"{marker}-", label=label,
-                    color=color, linewidth=1.5, markersize=5, capsize=3.5)
+# Draw one C sweep with mean labels and population standard deviation
+def draw_c_metric(
+    ax: Axes, c_rows: dict[str, dict[float, dict[str, str]]], metric: str
+) -> None:
+    _, title, ylabel = C_PLOTS[metric]
+    scale = 100 if metric == "accuracy" else 1
+    means = {kernel: [scale * float(rows[c][f"{metric}_mean"]) for c in C_VALUES]
+             for kernel, rows in c_rows.items()}
+    lower, upper = [], []
+    for (kernel, name), color, label_color, marker in zip(
+        KERNELS.items(), CV_COLORS, CV_LABEL_COLORS, ("o", "s", "^"), strict=True
+    ):
+        deviations = [scale * float(c_rows[kernel][c][f"{metric}_std"]) for c in C_VALUES]
+        ax.errorbar(C_VALUES, means[kernel], yerr=deviations, fmt=f"{marker}-", label=name,
+                    color=color, linewidth=1.8, markersize=5, capsize=4, capthick=1.25)
+        for index, (c, value, sd) in enumerate(zip(C_VALUES, means[kernel], deviations, strict=True)):
+            lower.append(value - sd)
+            upper.append(value + sd)
+            offset = C_LABEL_OFFSETS[metric][kernel][index]
+            alignment = {-8: "right", 0: "center", 8: "left"}[offset[0]]
+            above_cap = offset[0] == 0
+            label = f"{value:.2f}%" if metric == "accuracy" else f"{value:.2f}"
+            ax.annotate(label, (c, value + sd if above_cap else value), xytext=offset,
+                        textcoords="offset points", ha=alignment,
+                        va="bottom" if above_cap else "center", color=label_color, fontsize=11)
 
-    ax.set_xscale("log")
-    ax.set_xticks([0.1, 1, 10], labels=["0.1", "1", "10"])
+    ax.set(xscale="log", xlim=(0.026, 32), xlabel="C (log scale)", ylabel=ylabel, title=title)
+    ax.set_xticks(C_VALUES, labels=["0.1", "1", "10"])
     ax.xaxis.set_minor_locator(NullLocator())
-    ax.set(xlabel="C (log scale)", ylabel="Validation accuracy (%)",
-           title="SVM cross-validation accuracy by C")
+    if metric == "accuracy":
+        ax.set_ylim(floor(min(lower) - 0.1), ceil(max(upper) + 0.4))
+        ax.yaxis.set_major_locator(MultipleLocator(1))
+    else:
+        ax.set_ylim(0, 1.16 * max(upper))
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=5))
     ax.set_axisbelow(True)
     ax.grid(axis="y")
-    ax.legend(loc="upper left", frameon=False, title="Mean ± 1 population SD")
-    return figure
 
 
-# Compare fixed and training-fold-derived gamma at C=10
-def plot_gamma_accuracy(rbf_rows: list[dict[str, str]]) -> Figure:
-    figure = Figure(figsize=(6.9, 4.2), layout="constrained")
-    ax = figure.subplots()
-    points = {}
-    for row in rbf_rows:
-        configuration = json.loads(row["hyperparameters"])
-        if configuration["C"] == 10:
-            points[configuration["gamma"]] = accuracy_percent(row)
-
-    settings = (0.003, "scale", 0.03)
-    labels = ["0.003\nfixed", '"scale"\nfold-dependent', "0.03\nfixed"]
-    for position, setting in enumerate(settings):
+# Draw the RBF gamma comparison and mark the first highest-scoring setting
+def draw_gamma_accuracy(ax: Axes, gamma_rows: dict[float | str, dict[str, str]]) -> None:
+    points = {setting: accuracy_percent(row) for setting, row in gamma_rows.items()}
+    selected = max(points, key=lambda setting: points[setting][0])
+    labels = []
+    for position, setting in enumerate(GAMMA_SETTINGS):
         mean, deviation = points[setting]
+        label = '"scale"\nFold-dependent' if setting == "scale" else f"{setting:g}\nFixed"
+        labels.append(f"{label} · selected" if setting == selected else label)
         ax.errorbar(position, mean, yerr=deviation, fmt="D" if setting == "scale" else "o",
-                    color=COLORS[2], markersize=7, capsize=4,
-                    markerfacecolor="white" if setting == "scale" else COLORS[2])
+                    color=CV_COLORS[2], linewidth=1.8, markersize=6.5, capsize=3.4,
+                    capthick=1.25, markeredgewidth=1.4,
+                    markerfacecolor=CV_COLORS[2] if setting == selected else "white")
         ax.annotate(f"{mean:.2f}%", (position, mean + deviation), xytext=(0, 7),
-                    textcoords="offset points", ha="center", va="bottom")
+                    textcoords="offset points", ha="center", va="bottom", fontsize=11,
+                    color=CV_LABEL_COLORS[2])
 
     ax.set_xticks(range(len(labels)), labels=labels)
     lower = min(mean - sd for mean, sd in points.values())
     upper = max(mean + sd for mean, sd in points.values())
-    ax.set(xlim=(-0.5, 2.5), ylim=(lower - 0.18, upper + 0.42),
-           xlabel="RBF gamma", ylabel="Validation accuracy (%)",
-           title="RBF cross-validation accuracy at C = 10")
+    ax.set(xlim=(-0.5, 2.5), ylim=(floor(2 * (lower - 0.12)) / 2, ceil(2 * (upper + 0.35)) / 2),
+           xlabel="Gamma setting", ylabel="Validation accuracy (%)", title="RBF accuracy at C = 10")
+    ax.yaxis.set_major_locator(MultipleLocator(0.5))
     ax.set_axisbelow(True)
     ax.grid(axis="y")
-    ax.text(0.98, 0.05, "Error bars show ±1 population SD", transform=ax.transAxes,
-            ha="right", fontsize=9, color="#526375")
-    return figure
+
+
+# Put the shared C-sweep legend below the plots
+def add_cv_legend(figure: Figure, ax: Axes) -> None:
+    handles, labels = ax.get_legend_handles_labels()
+    figure.legend(handles, labels, loc="outside lower center", ncols=3, frameon=False,
+                  title='±1 population SD · Nonlinear C sweeps use gamma="scale"',
+                  title_fontsize=9.5, columnspacing=1.4)
+
+
+# Build the standalone CV plots and a matching 2×2 overview
+def plot_cv_figures(cv_rows: dict[str, list[dict[str, str]]]) -> dict[str, Figure]:
+    c_rows, gamma_rows = {}, {}
+    for kernel, rows in cv_rows.items():
+        c_rows[kernel] = {}
+        for row in rows:
+            configuration = json.loads(row["hyperparameters"])
+            c, gamma = configuration["C"], configuration.get("gamma")
+            if kernel == "linear" or gamma == "scale":
+                c_rows[kernel][c] = row
+            if kernel == "rbf" and c == 10:
+                gamma_rows[gamma] = row
+
+    figures = {}
+    for metric, (filename, _, _) in C_PLOTS.items():
+        figure = Figure(figsize=CV_SIZE, layout="constrained")
+        ax = figure.subplots()
+        draw_c_metric(ax, c_rows, metric)
+        add_cv_legend(figure, ax)
+        figures[filename] = figure
+
+    gamma_figure = Figure(figsize=CV_SIZE, layout="constrained")
+    draw_gamma_accuracy(gamma_figure.subplots(), gamma_rows)
+    gamma_figure.supxlabel(SD_NOTE, fontsize=9.5)
+    figures["svm_gamma_accuracy.png"] = gamma_figure
+
+    overview = Figure(figsize=(2 * CV_SIZE[0], 2 * CV_SIZE[1]), layout="constrained")
+    overview.suptitle("SVM cross-validation on Fashion-MNIST", fontsize=16, fontweight="bold")
+    (accuracy, gamma), (training, prediction) = overview.subplots(2, 2)
+    for ax, metric in zip((accuracy, training, prediction), C_PLOTS, strict=True):
+        draw_c_metric(ax, c_rows, metric)
+    draw_gamma_accuracy(gamma, gamma_rows)
+    add_cv_legend(overview, accuracy)
+    figures["svm_cv_overview.png"] = overview
+
+    print("RBF fixed gamma timings at C = 10 (mean ± population SD across 10 folds)")
+    for setting in (0.003, 0.03):
+        row = gamma_rows[setting]
+        fit_mean, fit_sd = float(row["training_seconds_mean"]), float(row["training_seconds_std"])
+        pred_mean, pred_sd = float(row["prediction_seconds_mean"]), float(row["prediction_seconds_std"])
+        print(f"  gamma={setting:g}: fit {fit_mean:.3f} ± {fit_sd:.3f} s, "
+              f"prediction {pred_mean:.3f} ± {pred_sd:.3f} s")
+    return figures
 
 
 # Match the selected test models to their CV rows and separate accuracy from timing
@@ -224,32 +324,41 @@ def report_class_results(matrices: dict[str, np.ndarray], names: list[str]) -> N
             print(f"  {names[i]} / {names[j]}: {-count}")
 
 
-# Generate the figures and class-level statistics from saved CSVs
-def main() -> None:
+# Save publication figures at 300 DPI
+def save_figures(figures: dict[str, Figure]) -> None:
+    for filename, figure in figures.items():
+        path = FIGURES_DIR / filename
+        figure.savefig(path, dpi=300, facecolor="white")
+        print(f"Saved {path}")
+
+
+# Generate the requested figures and statistics from saved CSVs
+def main(*, cv_only: bool = False) -> None:
+    cv_rows = {kernel: read_csv(SVM_RESULTS / kernel / "cv_summary.csv") for kernel in KERNELS}
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    with rc_context(CV_STYLE):
+        save_figures(plot_cv_figures(cv_rows))
+    if cv_only:
+        return
+
     classes = sorted(read_csv(PROJECT_ROOT / "results" / "class_distribution.csv"),
                      key=lambda row: int(row["class_id"]))
     names = [row["class_name"] for row in classes]
-    cv_rows = {kernel: read_csv(SVM_RESULTS / kernel / "cv_summary.csv") for kernel in KERNELS}
     test_rows = {}
     for kernel in KERNELS:
         test, = read_csv(SVM_RESULTS / kernel / "test_results.csv")
         test_rows[kernel] = test
     matrices = {kernel: confusion_counts(kernel, classes, test) for kernel, test in test_rows.items()}
 
-    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
     with rc_context(STYLE):
-        figures = {
-            "svm_c_accuracy.png": plot_c_accuracy(cv_rows),
-            "svm_gamma_accuracy.png": plot_gamma_accuracy(cv_rows["rbf"]),
+        save_figures({
             "svm_test_comparison.png": plot_test_comparison(cv_rows, test_rows),
             "svm_confusion_matrices.png": plot_confusion_matrices(matrices, names),
-        }
-        for filename, figure in figures.items():
-            path = FIGURES_DIR / filename
-            figure.savefig(path, dpi=300, facecolor="white")
-            print(f"Saved {path}")
+        })
     report_class_results(matrices, names)
 
 
 if __name__ == "__main__":
-    main()
+    parser = ArgumentParser(description="Generate SVM figures from saved experimental results.")
+    parser.add_argument("--cv-only", action="store_true", help="Generate the five cross-validation figures.")
+    main(cv_only=parser.parse_args().cv_only)
