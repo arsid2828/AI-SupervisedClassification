@@ -1,4 +1,4 @@
-from collections.abc import Callable, Mapping
+import json
 
 import numpy as np
 import torch
@@ -16,7 +16,6 @@ LEARNING_RATE = 0.02
 
 
 class MLP(nn.Module):
-    # Build one or two ReLU hidden layers followed by a linear output layer
     def __init__(self, hidden_sizes: list[int]) -> None:
         super().__init__()
         if (
@@ -35,26 +34,18 @@ class MLP(nn.Module):
         layers.append(nn.Linear(input_dim, OUTPUT_DIM, device=DEVICE, dtype=torch.float32))
         self.layers = nn.Sequential(*layers)
 
-    # Return raw class logits for a batch of flattened images
     def forward(self, features: torch.Tensor) -> torch.Tensor:
         return self.layers(features)
 
 
-# Create a fresh model with reproducible CPU initialization
-def create_model(configuration: Mapping[str, list[int]]) -> MLP:
+def create_model(configuration) -> MLP:
+    # Seed initialization without changing the caller's PyTorch RNG state.
     with torch.random.fork_rng(devices=[]):
         torch.random.default_generator.manual_seed(RANDOM_SEED)
         return MLP(configuration.get("hidden_sizes", []))
 
 
-# Fit the model in place using reproducibly shuffled mini-batches
-def train_model(
-    model: MLP,
-    X_train: np.ndarray,
-    y_train: np.ndarray,
-    *,
-    on_epoch_complete: Callable[[int, MLP], None] | None = None,
-) -> None:
+def train_model(model: MLP, X_train: np.ndarray, y_train: np.ndarray) -> None:
     features = torch.as_tensor(X_train, dtype=torch.float32, device=DEVICE)
     labels = torch.as_tensor(y_train, dtype=torch.int64, device=DEVICE)
     shuffle_generator = torch.Generator(device=DEVICE).manual_seed(RANDOM_SEED)
@@ -70,18 +61,15 @@ def train_model(
     optimizer = torch.optim.SGD(model.parameters(), lr=LEARNING_RATE)
 
     model.train()
-    for epoch in range(1, EPOCHS + 1):
+    for _ in range(EPOCHS):
         for batch_features, batch_labels in batches:
             optimizer.zero_grad()
             logits = model(batch_features)
             loss = loss_function(logits, batch_labels)
             loss.backward()
             optimizer.step()
-        if on_epoch_complete is not None:
-            on_epoch_complete(epoch, model)
 
 
-# Predict one class label per sample in input order
 def predict_labels(model: MLP, X: np.ndarray) -> np.ndarray:
     features = torch.as_tensor(X, dtype=torch.float32, device=DEVICE)
     predictions = np.empty(len(features), dtype=np.int64)
@@ -92,3 +80,39 @@ def predict_labels(model: MLP, X: np.ndarray) -> np.ndarray:
             logits = model(features[start:stop])
             predictions[start:stop] = logits.argmax(dim=1).numpy()
     return predictions
+
+
+def test_metrics(model: MLP, training_bytes, test_bytes, prediction_seconds, test_samples):
+    parameters = tuple(model.parameters())
+    if not all(torch.isfinite(parameter).all().item() for parameter in parameters):
+        raise RuntimeError("The fitted MLP contains non-finite parameters.")
+
+    settings = {
+        "device": str(DEVICE),
+        "hidden_activation": "ReLU",
+        "output": "logits",
+        "loss": "CrossEntropyLoss",
+        "optimizer": "SGD",
+        "learning_rate": LEARNING_RATE,
+        "epochs": EPOCHS,
+        "batch_size": BATCH_SIZE,
+        "random_seed": RANDOM_SEED,
+        "shuffle": True,
+        "num_workers": 0,
+        "torch_intra_op_threads": torch.get_num_threads(),
+        "torch_inter_op_threads": torch.get_num_interop_threads(),
+        "native_threads_per_pool": 1,
+        "momentum": 0.0,
+        "weight_decay": 0.0,
+        "dropout": 0.0,
+        "scheduler": None,
+        "early_stopping": False,
+    }
+    return {
+        "trainable_parameters": sum(p.numel() for p in parameters if p.requires_grad),
+        "parameter_bytes": sum(p.numel() * p.element_size() for p in parameters),
+        "training_input_bytes": training_bytes,
+        "test_input_bytes": test_bytes,
+        "mean_batch_prediction_ms_per_sample": 1_000 * prediction_seconds / test_samples,
+        "training_settings": json.dumps(settings, sort_keys=True),
+    }

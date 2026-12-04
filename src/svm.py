@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+import json
 
 import numpy as np
 from sklearn.svm import SVC
@@ -7,8 +7,7 @@ from sklearn.svm import SVC
 CACHE_SIZE_MB = 200
 
 
-# Create a fresh SVC with one of the assignment kernels
-def create_model(configuration: Mapping[str, object]) -> SVC:
+def create_model(configuration) -> SVC:
     parameters = dict(configuration)
     kernel = parameters.get("kernel", "rbf")
     if kernel not in ("linear", "poly", "rbf"):
@@ -23,11 +22,17 @@ def create_model(configuration: Mapping[str, object]) -> SVC:
     return SVC(**parameters)
 
 
-# Fit the classifier on the prepared features and class labels
 def train_model(model: SVC, X_train: np.ndarray, y_train: np.ndarray) -> None:
     model.fit(X_train, y_train)
 
 
-# Predict one class label per sample
 def predict_labels(model: SVC, X: np.ndarray) -> np.ndarray:
     return model.predict(X)
+
+
+def test_metrics(model: SVC):
+    return {
+        "support_vectors": int(model.n_support_.sum()),
+        "effective_gamma": None if model.kernel == "linear" else float(model._gamma),
+        "estimator_parameters": json.dumps(model.get_params(), sort_keys=True),
+    }

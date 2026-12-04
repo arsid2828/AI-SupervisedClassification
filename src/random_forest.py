@@ -1,11 +1,11 @@
-from collections.abc import Mapping
+import json
+from statistics import mean
 
 import numpy as np
 from sklearn.ensemble import RandomForestClassifier
 
 
-# Create a fresh random forest with the configured number of trees
-def create_model(configuration: Mapping[str, int]) -> RandomForestClassifier:
+def create_model(configuration) -> RandomForestClassifier:
     return RandomForestClassifier(
         n_estimators=configuration["n_estimators"],
         criterion="entropy",
@@ -24,13 +24,24 @@ def create_model(configuration: Mapping[str, int]) -> RandomForestClassifier:
     )
 
 
-# Fit the classifier on the prepared features and class labels
 def train_model(
     model: RandomForestClassifier, X_train: np.ndarray, y_train: np.ndarray,
 ) -> None:
     model.fit(X_train, y_train)
 
 
-# Predict one class label per sample
 def predict_labels(model: RandomForestClassifier, X: np.ndarray) -> np.ndarray:
     return model.predict(X)
+
+
+def test_metrics(model: RandomForestClassifier):
+    depths = [tree.get_depth() for tree in model.estimators_]
+    node_counts = [tree.tree_.node_count for tree in model.estimators_]
+    return {
+        "fitted_trees": len(model.estimators_),
+        "mean_tree_depth": mean(depths),
+        "max_tree_depth": max(depths),
+        "mean_node_count": mean(node_counts),
+        "total_node_count": sum(node_counts),
+        "estimator_parameters": json.dumps(model.get_params(), sort_keys=True),
+    }

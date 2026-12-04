@@ -1,9 +1,8 @@
-numpy
-pandas
-scikit-learn
-threadpoolctl
-torch
-torchvision
-matplotlib
-seaborn
-tqdm
+--extra-index-url https://download.pytorch.org/whl/cpu
+-c requirements-lock.txt
+
+numpy==2.5.4
+scikit-learn==1.9.1
+threadpoolctl==3.8.0
+torch==2.15.0+cpu
+torchvision==0.29.2+cpu
