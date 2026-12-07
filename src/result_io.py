@@ -6,7 +6,7 @@ from tempfile import NamedTemporaryFile
 
 from .evaluation import METRICS, as_label_vector
 
-
+#one row per fold in cv_folds.csv, and one per row in cv_summary.csv
 def save_cv_result(directory, configuration, folds, summary):
     if not folds or [fold["fold"] for fold in folds] != list(range(1, len(folds) + 1)):
         raise ValueError("CV results must contain sequential fold numbers starting at 1.")
@@ -19,7 +19,7 @@ def save_cv_result(directory, configuration, folds, summary):
     _save_result(directory, "cv_folds.csv", "cv_summary.csv",
                  ("configuration_id", "fold", *METRICS), details, fields)
 
-
+#one row per test image in test_predictions.csv, and one row for selected config in test_results.csv
 def save_test_result(directory, configuration, y_true, y_pred, accuracy,
                      training_seconds, prediction_seconds, extra_metrics):
     y_true, y_pred = as_label_vector(y_true), as_label_vector(y_pred)

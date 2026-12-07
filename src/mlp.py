@@ -15,6 +15,7 @@ BATCH_SIZE = 64
 LEARNING_RATE = 0.02
 
 
+
 class MLP(nn.Module):
     def __init__(self, hidden_sizes: list[int]) -> None:
         super().__init__()
@@ -39,7 +40,6 @@ class MLP(nn.Module):
 
 
 def create_model(configuration) -> MLP:
-    # Seed initialization without changing the caller's PyTorch RNG state.
     with torch.random.fork_rng(devices=[]):
         torch.random.default_generator.manual_seed(RANDOM_SEED)
         return MLP(configuration.get("hidden_sizes", []))

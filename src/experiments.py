@@ -1,3 +1,5 @@
+#the runner, this file decides which configurations to try, evaluation.py measures them, then picks the winners
+
 import argparse
 from pathlib import Path
 from tempfile import mkdtemp
@@ -19,7 +21,7 @@ TREE_COUNTS = (10, 25, 50, 100, 200)
 NEIGHBOR_COUNTS = (1, 3, 5, 7, 11, 15, 21)
 HIDDEN_ARCHITECTURES = ((128,), (256,), (512,), (128, 128), (256, 256), (512, 512))
 
-
+#tries each config
 def evaluate_candidates(classifier, configurations, X_train, y_train, splits, directory):
     scores = []
     for configuration in configurations:
@@ -34,7 +36,7 @@ def best_configuration(scores):
     # With equal full-precision accuracies, max retains the first configuration.
     return max(scores, key=lambda score: score[1])
 
-
+#for one classifier or kernel, calls evaluates_candidates to run cross-val, and then best_configuration to select winner
 def run_model(classifier, configurations, data, splits, directory):
     X_train, y_train, X_test, y_test = data
     scores = evaluate_candidates(classifier, configurations, X_train, y_train, splits, directory)
@@ -70,7 +72,7 @@ def run_model(classifier, configurations, data, splits, directory):
     print(f"{directory.name} selected {selected} (CV {cv_accuracy:.4%}, test {accuracy:.4%})",
           flush=True)
 
-
+#build the configurations
 def run_experiments(model, data, splits, directory):
     with threadpool_limits(limits=1):
         if any(pool["num_threads"] != 1 for pool in threadpool_info()):
@@ -99,7 +101,7 @@ def run_experiments(model, data, splits, directory):
             configurations = [{"hidden_sizes": list(sizes)} for sizes in HIDDEN_ARCHITECTURES]
             run_model(mlp, configurations, data, splits, directory / "mlp")
 
-
+#creates the 10cross-val splits and pass everything to run_experiments
 def main():
     parser = argparse.ArgumentParser(description="Run Fashion-MNIST cross-validation and testing.")
     parser.add_argument("--model", default="all", choices=("all", "svm", "random_forest", "knn", "mlp"))
